@@ -889,7 +889,7 @@ def emitDeclAux (d : Decl) : M Unit := do
     | _ => pure ()
 
 def emitDecl (d : Decl) : M Unit := do
-  let d := d.normalizeIds; -- ensure we don't have gaps in the variable indices
+  let d := d.normalizeIdsForC; -- reuse variable indices across disjoint case alternatives
   try
     emitDeclAux d
   catch err =>

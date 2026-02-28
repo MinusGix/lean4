@@ -126,6 +126,91 @@ end NormalizeIds
 def Decl.normalizeIds (d : Decl) : Decl :=
   (NormalizeIds.normDecl d {}).run' 1
 
+/-- State for `normalizeIdsForC`: separate counters for variables and join points.
+    The variable counter is reset at case alternative boundaries (since each alternative
+    gets its own `{ }` scope in generated C), while the join point counter is never reset
+    (since labels and their parameters are at function scope). -/
+structure NormIdsForCState where
+  varNext : Nat := 1
+  jpNext  : Nat := 1
+
+namespace NormalizeIdsForC
+
+abbrev N := ReaderT IndexRenaming (StateM NormIdsForCState)
+
+instance : MonadLift NormalizeIds.M N :=
+  ⟨fun x m => return x m⟩
+
+@[inline] def withVar {α : Type} (x : VarId) (k : VarId → N α) : N α := fun m => do
+  let s ← get
+  let n := s.varNext
+  set { s with varNext := n + 1 }
+  k { idx := n } (m.insert x.idx n)
+
+@[inline] def withJP {α : Type} (x : JoinPointId) (k : JoinPointId → N α) : N α := fun m => do
+  let s ← get
+  let n := s.jpNext
+  set { s with jpNext := n + 1 }
+  k { idx := n } (m.insert x.idx n)
+
+@[inline] def withParams {α : Type} (ps : Array Param) (k : Array Param → N α) : N α := fun m => do
+  let m ← ps.foldlM (init := m) fun m p => do
+    let s ← get
+    let n := s.varNext
+    set { s with varNext := n + 1 }
+    return m.insert p.x.idx n
+  let ps := ps.map fun p => { p with x := NormalizeIds.normVar p.x m }
+  k ps m
+
+-- JP parameters are variables (`x_N`), declared in the same scope as regular variables.
+-- They use the var counter (which gets reset at case boundaries), not the JP counter.
+-- This is the same as `withParams` — kept as a separate def for clarity.
+@[inline] def withJPParams {α : Type} (ps : Array Param) (k : Array Param → N α) : N α :=
+  withParams ps k
+
+partial def normFnBody : FnBody → N FnBody
+  | FnBody.vdecl x t v b    => do let v ← NormalizeIds.normExpr v; withVar x fun x => return FnBody.vdecl x t v (← normFnBody b)
+  | FnBody.jdecl j ys v b   => do
+    let (ys, v) ← withJPParams ys fun ys => do let v ← normFnBody v; pure (ys, v)
+    withJP j fun j => return FnBody.jdecl j ys v (← normFnBody b)
+  | FnBody.set x i y b      => return FnBody.set (← NormalizeIds.normVar x) i (← NormalizeIds.normArg y) (← normFnBody b)
+  | FnBody.uset x i y b     => return FnBody.uset (← NormalizeIds.normVar x) i (← NormalizeIds.normVar y) (← normFnBody b)
+  | FnBody.sset x i o y t b => return FnBody.sset (← NormalizeIds.normVar x) i o (← NormalizeIds.normVar y) t (← normFnBody b)
+  | FnBody.setTag x i b     => return FnBody.setTag (← NormalizeIds.normVar x) i (← normFnBody b)
+  | FnBody.inc x n c p b    => return FnBody.inc (← NormalizeIds.normVar x) n c p (← normFnBody b)
+  | FnBody.dec x n c p b    => return FnBody.dec (← NormalizeIds.normVar x) n c p (← normFnBody b)
+  | FnBody.del x b          => return FnBody.del (← NormalizeIds.normVar x) (← normFnBody b)
+  | FnBody.case tid x xType alts => do
+    let x ← NormalizeIds.normVar x
+    let savedVarNext := (← get).varNext
+    let mut maxVarNext := savedVarNext
+    let mut newAlts := #[]
+    for alt in alts do
+      modify fun s => { s with varNext := savedVarNext }
+      let alt' ← alt.modifyBodyM normFnBody
+      let curVarNext := (← get).varNext
+      maxVarNext := Nat.max maxVarNext curVarNext
+      newAlts := newAlts.push alt'
+    modify fun s => { s with varNext := maxVarNext }
+    return FnBody.case tid x xType newAlts
+  | FnBody.jmp j ys        => return FnBody.jmp (← NormalizeIds.normJP j) (← NormalizeIds.normArgs ys)
+  | FnBody.ret x           => return FnBody.ret (← NormalizeIds.normArg x)
+  | FnBody.unreachable     => pure FnBody.unreachable
+
+def normDecl (d : Decl) : N Decl :=
+  match d with
+  | Decl.fdecl (xs := xs) (body := b) .. => withParams xs fun _ => return d.updateBody! (← normFnBody b)
+  | other => pure other
+
+end NormalizeIdsForC
+
+/-- Like `normalizeIds` but reuses variable indices across disjoint case alternatives.
+    Join point IDs use a separate counter that is never reset, since C labels are
+    function-scoped. Variable indices (including JP parameters) use a counter that
+    resets at case boundaries, since each alternative gets its own `{ }` scope. -/
+def Decl.normalizeIdsForC (d : Decl) : Decl :=
+  (NormalizeIdsForC.normDecl d {}).run' {}
+
 /-! Apply a function `f : VarId → VarId` to variable occurrences.
    The following functions assume the IR code does not have variable shadowing. -/
 namespace MapVars
