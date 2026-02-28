@@ -303,6 +303,165 @@ A production implementation should:
 - Consider keeping _init_ functions with their callers rather than in the base
   file to reduce base file size for parser-heavy modules
 
+## Variable Index Reuse (normalizeIdsForC)
+
+Added `Decl.normalizeIdsForC` which resets the variable counter at case
+alternative boundaries during IR variable renumbering. Since each case
+alternative is emitted in its own `{ }` scope in the generated C, variables
+in disjoint branches can safely share indices. Join point IDs use a separate
+counter that is never reset (C labels are function-scoped).
+
+### Impact on Variable Counts
+
+| File | Old Max Idx | New Max Idx | Reduction |
+|------|-------------|-------------|-----------|
+| DocString/Builtin.c | 438 | 264 | 40% |
+| Structure.c | 719 | 414 | 42% |
+| MutualInductive.c | 874 | 388 | **56%** |
+| Parser/Term.c | 121 | 111 | 8% |
+| Parser/Command.c | 120 | 110 | 8% |
+
+### Impact on GCC Compile Time
+
+**No measurable improvement.** GCC already performs its own liveness analysis
+via SSA internally — the `{ }` scopes already tell GCC about variable
+lifetimes. Reusing names doesn't give it new information. The optimization
+cost is driven by function body complexity (operations, control flow graph),
+not by variable name count.
+
+The change may still marginally help with stack frame sizes at runtime
+(easier for GCC to reuse stack slots for same-named variables in different
+scopes).
+
+## Monomorphization Duplication Analysis
+
+### The Problem
+
+Lean's specializer creates per-call-site copies of generic functions. When
+`PersistentHashMap.find?` is called with `Name → Expr` types, a new
+specialization is generated and named after the **call site**, not the types:
+
+```
+l_Lean_PersistentHashMap_find_x3f___at___00Lean_MetavarContext_findUserName_x3f_spec__0
+l_Lean_PersistentHashMap_find_x3f___at___00Lean_MVarId_isAssigned_spec__0
+```
+
+These two functions have **identical generated C bodies** (after normalizing
+identifier names) because they specialize the same generic for the same types.
+But the compiler generates and GCC compiles both independently.
+
+### Scale of Duplication
+
+Measured across all generated `.c` files in `build/release/stage1/lib/temp/Lean/`:
+
+| Operation | Total Specializations | Unique Bodies | Redundant | % Redundant |
+|-----------|----------------------|---------------|-----------|-------------|
+| PersistentHashMap.containsAux | 680 | 17 | 663 | **97%** |
+| PersistentHashMap.insertAux | 1068 | 31 | 1037 | **97%** |
+| PersistentHashMap.find? | 628 | 20 | 608 | **96%** |
+| PersistentHashMap.findAux | 632 | 28 | 604 | **95%** |
+| PersistentHashMap.insert | 536 | 21 | 515 | **96%** |
+| PersistentHashMap.contains | 680 | 17 | 663 | **97%** |
+
+**~3500 specializations for PersistentHashMap alone, with only ~120 unique
+function bodies.** ~95-97% are structurally identical duplicates.
+
+The total codebase has ~27,500 unique `spec__` function signatures and
+~158,000 total function definitions. The duplication extends beyond
+PersistentHashMap to HashMap, DHashMap, Array operations, etc.
+
+### Why It Happens: Cross-Module Spec Cache Visibility
+
+The specializer (`src/Lean/Compiler/LCNF/Specialize.lean`) maintains a
+persistent cache (`specCacheExt`) that maps normalized LCNF expressions
+to specialization names. **Within a module**, this cache is effective —
+if two call sites specialize the same generic with the same types, the
+second call reuses the first's specialization.
+
+The problem is **cross-module**: the spec cache is exported only at
+`.private` OLean level (Specialize.lean:34-38):
+
+```lean
+exportEntriesFnEx? := some fun _ _ entries level =>
+  if level == .private then
+    entries.toArray
+  else
+    #[]
+```
+
+This means:
+- `import Foo` (normal import) → loads `.exported` level → **spec cache
+  NOT inherited**
+- `import all Foo` (module system) → loads `.private` level → **spec
+  cache IS inherited**
+
+Since the stdlib uses regular `import` (not `import all`), each module
+independently re-specializes the same generics for the same types. Module
+A creates `find?._at_.A.spec_0`, Module B can't see A's cache, so it
+creates `find?._at_.B.spec_0` — structurally identical but independently
+compiled by GCC.
+
+### Within-Module Dedup: Already Handled (Verified)
+
+Within a module, the specializer's cache works correctly. A per-module
+IR-level dedup pass was tested and found only ~50-100 removals across the
+entire stdlib (~0.5% of ~11,655 functions). The within-module cache is
+already very effective.
+
+### Cross-Module Fix Routes
+
+**Route 1: Export spec cache at `.exported` level (one-line change)**
+
+Change the `exportEntriesFnEx?` to always export cache entries:
+
+```lean
+exportEntriesFnEx? := some fun _ _ entries level =>
+  entries.toArray  -- was: if level == .private then ... else #[]
+```
+
+When a downstream module specializes the same generic for the same types,
+`findSpecCache?` (line 47-48) would find the imported spec name and reuse
+it instead of creating a duplicate. The downstream module references the
+upstream spec as an opaque extern (already works — the spec declaration
+is exported via `baseExt` as public).
+
+The critical code path in `specializeApp?` (lines 400-448):
+1. Lines 404-407: check the **original generic** (e.g. `PersistentHashMap.find?`)
+   has a spec entry and LCNF body — these are always available for public generics
+2. Line 412: build the normalized key from the instantiation
+3. Line 418: `findSpecCache? key` — with Route 1, this would find the
+   imported module's spec name
+4. Line 420: return a reference to the imported spec — **no body needed**
+
+The body is only needed when creating a NEW spec (line 422+). Cache hits
+at line 418 skip body inspection entirely.
+
+**Route 2: Export cache + keep spec bodies transparent**
+
+Same as Route 1, plus modify `PhaseExt.lean:96-105` to export spec
+declaration bodies (currently they become opaque externs). This would
+enable recursive specialization of imported specs but may increase
+`.olean` file sizes.
+
+**Route 3: Type-keyed naming (fundamental redesign)**
+
+Name specs by type instantiation (`find?.Name.Nat.spec`) instead of call
+site (`find?._at_.A.spec_0`). Same types → same name → linker deduplicates.
+Major redesign, not recommended as first step.
+
+### Key Source Files
+
+- `src/Lean/Compiler/LCNF/Specialize.lean` — specializer, spec cache, cache
+  key construction (`mkKey` line 290), `specializeApp?` (line 400)
+- `src/Lean/Compiler/LCNF/Specialize.lean:30-42` — `specCacheExt` definition
+  with `.private`-only export
+- `src/Lean/Compiler/LCNF/SpecInfo.lean` — specialization parameter categories
+- `src/Lean/Compiler/LCNF/PhaseExt.lean:96-105` — `baseExt` export logic
+  (specs exported as opaque externs)
+- `src/Lean/Environment.lean:1524-1531` — `OLeanLevel` (.exported, .server,
+  .private)
+- `src/Lean/Compiler/IR/CompilerM.lean:82-112` — `declMapExt`, IR decl storage
+
 ## Open Questions
 
 - How much runtime performance is lost by using -O1 vs -O2 on the generated C?
@@ -311,6 +470,5 @@ A production implementation should:
 - Are the largest functions (1000+ lines) disproportionately responsible for
   optimizer time, or is it the aggregate of thousands of small functions?
   Could test with `-ftime-report-details` on individual functions.
-- How much code duplication exists across modules from specialization?
 - Can the _init_ functions be kept with their callers to reduce the base file
   bottleneck for parser-heavy modules?
