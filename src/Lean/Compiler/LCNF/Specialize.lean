@@ -431,6 +431,12 @@ mutual
             else
               return false
       cacheSpec key specDecl.name
+      /- Since the spec cache is exported at all OLean levels, we must also ensure the spec
+         constant's definition is exported. Otherwise, importing modules that load the cache at
+         `.exported` level would get a dangling reference to a constant whose definition was
+         filtered out by `isDeclPublic`. -/
+      modifyEnv (setDeclPublic · specDecl.name)
+      modifyEnv (setDeclTransparent · .base specDecl.name)
       specDecl.saveBase
       let specDecl ← specDecl.etaExpand
       specDecl.saveBase
