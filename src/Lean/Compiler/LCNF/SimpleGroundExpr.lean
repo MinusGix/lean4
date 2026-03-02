@@ -83,25 +83,33 @@ public inductive SimpleGroundExpr where
 
 public structure SimpleGroundExtState where
   constNames : PHashMap Name SimpleGroundExpr := {}
-  revNames : List Name := []
   deriving Inhabited
 
-builtin_initialize simpleGroundDeclExt : EnvExtension SimpleGroundExtState ←
-  registerEnvExtension (pure {}) (asyncMode := .sync)
-    (replay? := some fun oldState newState _ s =>
-      let newNames := newState.revNames.take (newState.revNames.length - oldState.revNames.length)
-      newNames.foldl (init := s) fun s n =>
-        let g := newState.constNames.find! n
-        { s with constNames := s.constNames.insert n g, revNames := n :: s.revNames }
-    )
+public structure SimpleGroundEntry where
+  declName : Name
+  expr : SimpleGroundExpr
+  deriving Inhabited
+
+private def addSimpleGroundEntry (s : SimpleGroundExtState) (e : SimpleGroundEntry) : SimpleGroundExtState :=
+  { s with constNames := s.constNames.insert e.declName e.expr }
+
+builtin_initialize simpleGroundDeclExt : SimplePersistentEnvExtension SimpleGroundEntry SimpleGroundExtState ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn    := addSimpleGroundEntry
+    addImportedFn := fun es => mkStateFromImportedEntries addSimpleGroundEntry {} es
+    exportEntriesFnEx? := some fun _ _ entries _ =>
+      entries.toArray
+    asyncMode     := .sync
+    replay?       := some <| SimplePersistentEnvExtension.replayOfFilter
+      (!·.constNames.contains ·.declName) addSimpleGroundEntry
+  }
 
 /--
 Record `declName` as mapping to the simple ground expr `expr`.
 -/
 public def addSimpleGroundDecl (env : Environment) (declName : Name) (expr : SimpleGroundExpr) :
     Environment :=
-  simpleGroundDeclExt.modifyState env fun s =>
-    { s with constNames := s.constNames.insert declName expr, revNames := declName :: s.revNames }
+  simpleGroundDeclExt.addEntry env { declName, expr }
 
 /--
 Attempt to fetch a `SimpleGroundExpr` associated with `declName` if it exists.

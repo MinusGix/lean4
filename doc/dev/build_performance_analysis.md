@@ -370,7 +370,7 @@ The total codebase has ~27,500 unique `spec__` function signatures and
 ~158,000 total function definitions. The duplication extends beyond
 PersistentHashMap to HashMap, DHashMap, Array operations, etc.
 
-### Why It Happens: Cross-Module Spec Cache Visibility
+### Why It Happened: Cross-Module Spec Cache Visibility
 
 The specializer (`src/Lean/Compiler/LCNF/Specialize.lean`) maintains a
 persistent cache (`specCacheExt`) that maps normalized LCNF expressions
@@ -378,97 +378,335 @@ to specialization names. **Within a module**, this cache is effective —
 if two call sites specialize the same generic with the same types, the
 second call reuses the first's specialization.
 
-The problem is **cross-module**: the spec cache is exported only at
-`.private` OLean level (Specialize.lean:34-38):
+The problem was **cross-module**: the spec cache was exported only at
+`.private` OLean level. Since the stdlib uses regular `import` (not
+`import all`), each module independently re-specialized the same generics
+for the same types, producing structurally identical but independently
+compiled specializations.
 
-```lean
-exportEntriesFnEx? := some fun _ _ entries level =>
-  if level == .private then
-    entries.toArray
-  else
-    #[]
-```
+### Fix: Cross-Module Spec Cache Export (Implemented)
 
-This means:
-- `import Foo` (normal import) → loads `.exported` level → **spec cache
-  NOT inherited**
-- `import all Foo` (module system) → loads `.private` level → **spec
-  cache IS inherited**
+Two changes in `src/Lean/Compiler/LCNF/Specialize.lean`:
 
-Since the stdlib uses regular `import` (not `import all`), each module
-independently re-specializes the same generics for the same types. Module
-A creates `find?._at_.A.spec_0`, Module B can't see A's cache, so it
-creates `find?._at_.B.spec_0` — structurally identical but independently
-compiled by GCC.
+1. **Export spec cache at all OLean levels** (line 34): Changed
+   `exportEntriesFnEx?` to always export cache entries instead of
+   filtering to `.private` only.
 
-### Within-Module Dedup: Already Handled (Verified)
+2. **Mark spec constants as public and transparent** (after `cacheSpec`):
+   Call `setDeclPublic` and `setDeclTransparent` on new spec constants
+   so their definitions are exported at `.exported` level alongside the
+   cache entries. Without this, importing modules get dangling references
+   — the cache points to a constant whose definition was filtered out by
+   `isDeclPublic` in the `baseExt` export logic.
 
-Within a module, the specializer's cache works correctly. A per-module
-IR-level dedup pass was tested and found only ~50-100 removals across the
-entire stdlib (~0.5% of ~11,655 functions). The within-module cache is
-already very effective.
+### Impact: Stage1 vs Stage2 Comparison (GitHub Codespaces, 4 cores)
 
-### Cross-Module Fix Routes
+Stage1 is built by stage0 (no spec sharing). Stage2 is built by stage1
+(with spec sharing active).
 
-**Route 1: Export spec cache at `.exported` level (one-line change)**
+| Metric | Stage1 | Stage2 | Change |
+|--------|--------|--------|--------|
+| Spec definitions in C (`_at_` exports) | 175,428 | 96,655 | **-45%** |
+| Total C file size | 441 MB | 372 MB | **-15.6%** |
+| Total GCC time (sum of all :c.o) | 6,318s | 5,314s | **-15.9%** |
 
-Change the `exportEntriesFnEx?` to always export cache entries:
+Per-module spec reductions (top movers):
 
-```lean
-exportEntriesFnEx? := some fun _ _ entries level =>
-  entries.toArray  -- was: if level == .private then ... else #[]
-```
+| Module | Stage1 specs | Stage2 specs | Change |
+|--------|-------------|-------------|--------|
+| Lean.Elab.MutualDef | 1,964 | 912 | -54% |
+| Lean.Elab.App | 1,646 | 726 | -56% |
+| Lean.Elab.Structure | 2,034 | 1,130 | -44% |
+| Lean.Elab.MutualInductive | 1,988 | 1,170 | -41% |
+| Lean.Elab.StructInst | 1,386 | 672 | -51% |
+| Lean.Elab.BuiltinDo.Match | 584 | 94 | -84% |
 
-When a downstream module specializes the same generic for the same types,
-`findSpecCache?` (line 47-48) would find the imported spec name and reuse
-it instead of creating a duplicate. The downstream module references the
-upstream spec as an opaque extern (already works — the spec declaration
-is exported via `baseExt` as public).
+GCC time for slowest files:
 
-The critical code path in `specializeApp?` (lines 400-448):
-1. Lines 404-407: check the **original generic** (e.g. `PersistentHashMap.find?`)
-   has a spec entry and LCNF body — these are always available for public generics
-2. Line 412: build the normalized key from the instantiation
-3. Line 418: `findSpecCache? key` — with Route 1, this would find the
-   imported module's spec name
-4. Line 420: return a reference to the imported spec — **no body needed**
+| Module | Stage1 | Stage2 | Change |
+|--------|--------|--------|--------|
+| Lean.Meta.Tactic.FunInd | 71s | 56s | -21% |
+| Lean.Elab.Structure | 54s | 42s | -22% |
+| Lean.Elab.DocString.Builtin | 51s | 37s | -27% |
+| Lean.Elab.App | 45s | not in top 15 | large drop |
+| Lean.Elab.MutualInductive | 45s | not in top 15 | large drop |
 
-The body is only needed when creating a NEW spec (line 422+). Cache hits
-at line 418 skip body inspection entirely.
+### Remaining Duplication Analysis
 
-**Route 2: Export cache + keep spec bodies transparent**
+After spec sharing, cross-module duplication is minimal: the most
+duplicated spec body appears at most ~10 times (down from hundreds).
+The 96,655 remaining specs are overwhelmingly unique per-module.
 
-Same as Route 1, plus modify `PhaseExt.lean:96-105` to export spec
-declaration bodies (currently they become opaque externs). This would
-enable recursive specialization of imported specs but may increase
-`.olean` file sizes.
+Notable outlier: `Lake/Load/Toml.c` has 1,912 specs (barely changed from
+1,954) because its specs are unique JSON/TOML decoding specializations
+for Lake-specific config types (642 specs for `PackageConfig.decodeToml`
+alone). These aren't duplicated upstream.
 
-**Route 3: Type-keyed naming (fundamental redesign)**
-
-Name specs by type instantiation (`find?.Name.Nat.spec`) instead of call
-site (`find?._at_.A.spec_0`). Same types → same name → linker deduplicates.
-Major redesign, not recommended as first step.
+The new bottleneck modules for GCC time are no longer spec-heavy. They
+are either proof-heavy (Grind.Arith.Cutsat.Proof, DTreeMap.Operations,
+UInt.Lemmas) or parser-heavy (Parser/Term.c at 4.9MB barely changed).
 
 ### Key Source Files
 
-- `src/Lean/Compiler/LCNF/Specialize.lean` — specializer, spec cache, cache
-  key construction (`mkKey` line 290), `specializeApp?` (line 400)
-- `src/Lean/Compiler/LCNF/Specialize.lean:30-42` — `specCacheExt` definition
-  with `.private`-only export
-- `src/Lean/Compiler/LCNF/SpecInfo.lean` — specialization parameter categories
+- `src/Lean/Compiler/LCNF/Specialize.lean` — specializer, spec cache,
+  `specCacheExt` (line 30), `specializeApp?` (line 397)
 - `src/Lean/Compiler/LCNF/PhaseExt.lean:96-105` — `baseExt` export logic
-  (specs exported as opaque externs)
-- `src/Lean/Environment.lean:1524-1531` — `OLeanLevel` (.exported, .server,
-  .private)
-- `src/Lean/Compiler/IR/CompilerM.lean:82-112` — `declMapExt`, IR decl storage
+- `src/Lean/Compiler/LCNF/PublicDeclsExt.lean` — `setDeclPublic`
+- `src/Lean/Compiler/LCNF/Visibility.lean` — `inferVisibility`,
+  `markDeclPublicRec`
+
+## Closed Term Duplication Analysis
+
+### The Problem
+
+The compiler extracts constant sub-expressions from function bodies into
+`___closed` static declarations (`extractClosed` pass in the LCNF mono
+phase). Within a module, these are deduplicated via `closedTermCacheExt`.
+But **across modules, there is no sharing** — `closedTermCacheExt` is a
+plain `EnvExtension` (not persistent), so each module starts with an
+empty cache.
+
+### Scale
+
+Measured across all stage2 C files:
+
+| Metric | Count |
+|--------|-------|
+| Total `___closed` references | 511,267 |
+| Total `static` declaration lines | 369,320 |
+| Total C lines | 9,516,738 |
+| `static` as fraction of total | ~4% |
+
+Common Lean `Name` components are duplicated extensively:
+
+| String | Modules emitting it as `lean_string_object` |
+|--------|---------------------------------------------|
+| "Lean" | 737 |
+| "Tactic" | 352 |
+| "Elab" | 228 |
+| "Meta" | 161 |
+
+Each qualified name reference (e.g. `` `Lean.Meta.Tactic.Grind ``)
+generates a chain of `lean_string_object` + `lean_ctor_object` (Name.str)
+pairs, one per component. The same chain is independently constructed
+in every module that references the name.
+
+### How Closed Terms Are Generated
+
+Two passes work together:
+
+1. **`extractClosed`** (LCNF mono phase, `ExtractClosed.lean`): Walks
+   function bodies and extracts constant sub-expressions (string
+   literals, nat literals, constructor applications with constant args,
+   Name chains, array literals). Creates zero-parameter LCNF
+   declarations named `parentDecl._closed.N`. Deduplicates within a
+   module via `closedTermCacheExt` (maps `Expr -> Name`).
+
+2. **`detectSimpleGround`** (LCNF impure phase, `SimpleGroundExpr.lean`):
+   Examines all zero-parameter declarations and tries to compile them
+   into `SimpleGroundExpr` — a structured representation that can be
+   emitted as compile-time C `static const` initializers (zero runtime
+   cost). Covers strings, constructors, partial applications, Name
+   chains, and array literals.
+
+### Three C Emission Patterns
+
+At C emission time (`EmitC.lean`), each declaration is categorized:
+
+1. **SimpleGround** — `static const` struct literals in `.rodata`. Zero
+   runtime init. Emitted with `static` visibility (file-scoped,
+   invisible to other TUs).
+
+2. **ClosedTerm** (non-SimpleGround) — `lean_once_cell_t` lazy init.
+   A `_init_` function computes the value on first access. NOT
+   initialized in `runtime_initialize`.
+
+3. **Regular** — eagerly initialized in `runtime_initialize`.
+
+Most closed terms containing only strings, names, and small constructors
+become SimpleGround (pattern 1). This is the dominant pattern.
+
+### Why It Happened: Non-Persistent Extension Caches
+
+Two non-persistent extensions blocked sharing:
+
+- **`closedTermCacheExt`** (`ClosedTermCache.lean`): Was a plain
+  `EnvExtension`, not `PersistentEnvExtension`. The `Expr -> Name`
+  mapping was lost between modules. Each module independently extracted
+  identical closed terms.
+
+- **`simpleGroundDeclExt`** (`SimpleGroundExpr.lean`): Also a plain
+  `EnvExtension`. Downstream modules didn't know which upstream
+  declarations were simple ground expressions.
+
+Additionally, SimpleGround closed terms were emitted with `static`
+visibility in C, making them invisible to other translation units even
+if the sharing metadata had existed.
+
+### Bottleneck Modules
+
+**Parser modules** (Parser/Term.c — 4.9MB, 56K lines):
+- 17,594 `___closed` closures (parser/syntax constant objects)
+- 6,787 formatter + 6,678 parenthesizer functions
+- `runtime_initialize_Lean_Parser_Term` is **2,493 lines**
+- Almost zero specs (8 total). Size comes entirely from parser
+  combinator framework generating formatter/parenthesizer/closure
+  boilerplate per `syntax` declaration.
+
+**Proof-heavy modules** (Cutsat/Proof.c — 38K lines, 47s GCC):
+- 1,949 `___closed` closures, mostly Name/Syntax construction
+- 762 closures from a single `declare!` macro, building qualified
+  name chains character by character
+- 586 closures from `mkMulEqProof_goVar` (proof term fragments)
+- Functions are moderate (max 106 lines); volume drives GCC time
+
+**Data structure modules** (DTreeMap/Operations.c — 44K lines, 41s GCC):
+- Only 126 `___closed`, 493 functions, max 58 lines each
+- Size from combinatorial variants: each operation has regular/`!`
+  (in-place)/`_redArg` versions. 493 functions at ~80ms GCC each = 41s.
+- No pathological codegen, just a big module. GCC time is the expected
+  aggregate.
+
+### Fix: Cross-Module Closed Term Sharing (Implemented)
+
+Same pattern as the spec cache fix. Five coordinated changes:
+
+1. **Convert `closedTermCacheExt` to persistent** (`ClosedTermCache.lean`):
+   Changed from `EnvExtension` to `SimplePersistentEnvExtension`. The
+   `Expr -> Name` mapping now persists across modules via OLean files.
+   Uses `replayOfFilter` to skip entries already in the cache by key.
+
+2. **Convert `simpleGroundDeclExt` to persistent** (`SimpleGroundExpr.lean`):
+   Same conversion. Importing modules now know which upstream declarations
+   are SimpleGround and can emit `extern` references instead of
+   re-creating them.
+
+3. **Mark closed terms as public** (`ExtractClosed.lean`):
+   Call `setDeclPublic` on newly extracted closed terms so their IR
+   declarations pass the `isDeclPublic` filter in `declMapExt`'s export
+   logic. This makes them available to importing modules as extern stubs.
+
+4. **Handle imported closed terms in C emission** (`EmitC.lean`):
+   - Imported SimpleGround terms: emit `extern const lean_object` for
+     both the `_value` struct (needed for static initializer address
+     references) and the pointer.
+   - Imported non-SimpleGround closed terms: emit `extern` pointer
+     declaration. The value is already initialized by the exporting
+     module, so no `lean_once_cell_t` is needed.
+   - Local public SimpleGround terms: change from `static` to
+     `LEAN_EXPORT` visibility so other modules can link against them.
+   - Local public non-SimpleGround closed terms: eagerly initialize
+     in `runtime_initialize` (instead of lazy `lean_once_cell_t`) so
+     the value is available to importing modules at init time.
+   - Pre-emit pass for imported `_value` structs: recursively walk
+     SimpleGround expression trees to emit `extern` declarations for
+     `_value` structs referenced transitively by local static
+     initializers.
+   - Track local vs imported declarations via `modDecls : NameSet` in
+     the emitter context (cannot use `isDeclPublic` because
+     `publicDeclsExt` is not persistent).
+
+5. **Preserve IR bodies for closed terms** (`CompilerM.lean`):
+   Modified `declMapExt.exportEntriesFnEx?` to keep full IR bodies for
+   closed term declarations (like `meta` declarations). The interpreter
+   needs these bodies to execute closed terms across module boundaries.
+   Without this, imported closed terms would have extern stubs with no
+   executable body.
+
+6. **Handle visibility in LLVM backend** (`EmitLLVM.lean`):
+   Changed visibility from `hidden` to `export` for public closed terms
+   so they are visible across shared library boundaries.
+
+### Impact: Stage1 vs Stage2 Comparison (GitHub Codespaces, 4 cores)
+
+Stage1 is built by stage0 (no cross-module sharing). Stage2 is built
+by stage1 (with both spec sharing and closed term sharing active).
+
+| Metric | Stage1 | Stage2 | Change |
+|--------|--------|--------|--------|
+| Total C file size | 441 MB | 325 MB | **-26.4%** |
+| `___closed` references | 547,046 | 459,347 | **-16.0%** |
+| `static` closed decls | 38,476 | 0 | **-100%** |
+| `lean_once_cell_t` cells | 40,265 | 1 | **-99.99%** |
+| Static const objects | 132,373 | 21,084 | **-84.1%** |
+| `_init_` functions | 38,545 | 23,539 | -38.9% |
+| `LEAN_EXPORT` closed decls | 69 | 23,539 | shared across modules |
+| `extern` closed decls | — | 6,853 | imported references |
+
+Note: Stage1 vs Stage2 captures the combined effect of **both** spec
+sharing and closed term sharing (since stage0 has neither). Spec sharing
+alone accounted for 15.6% C size reduction (441 MB to 372 MB); the
+additional closed term sharing contributes ~10.7% (372 MB to 325 MB).
+
+Per-module C size reductions (top movers):
+
+| Module | Stage1 | Stage2 | Change |
+|--------|--------|--------|--------|
+| Lean.Meta.Tactic.Grind.Order.Internalize | 1.0MB | 0.4MB | -61.3% |
+| Lean.Elab.Tactic.Ext | 1.2MB | 0.5MB | -56.7% |
+| Lean.Elab.Inductive | 1.3MB | 0.6MB | -56.3% |
+| Lean.Elab.Declaration | 1.2MB | 0.5MB | -56.2% |
+| Lean.Elab.Binders | 1.4MB | 0.8MB | -41.6% |
+| Lean.Elab.MutualDef | 2.8MB | 1.7MB | -40.1% |
+| Lean.Elab.Tactic.Try | 2.0MB | 1.2MB | -38.3% |
+| Lean.Elab.StructInst | 2.5MB | 1.6MB | -37.3% |
+| Lean.Elab.Structure | 3.6MB | 2.3MB | -35.7% |
+
+Most commonly shared closed terms (by number of importing modules):
+
+| Closed term | Importing modules |
+|-------------|-------------------|
+| `Lean.Core.instMonadCoreM___closed__0` | 175 |
+| `Lean.throwUnknownConstantAt___redArg___closed__1` | 166 |
+| `Init.Notation.macroRules.stx.comma_star.1___closed__*` | 156 |
+| `Int.instInhabited___closed__0` | 148 |
+| `Lean.Expr.getAppArgs___closed__0` | 144 |
+
+Total: 1,466 unique closed terms shared across 6,853 import references.
+
+### Key Source Files
+
+- `src/Lean/Compiler/ClosedTermCache.lean` — `closedTermCacheExt`
+  (`SimplePersistentEnvExtension`)
+- `src/Lean/Compiler/LCNF/ExtractClosed.lean` — closed term extraction
+  pass, `performExtraction` (marks terms public)
+- `src/Lean/Compiler/LCNF/SimpleGroundExpr.lean` — `simpleGroundDeclExt`
+  (`SimplePersistentEnvExtension`), `SimpleGroundExpr` type
+- `src/Lean/Compiler/IR/EmitC.lean` — C emission handling for imported
+  vs local closed terms, `emitImportedGroundValueExterns`
+- `src/Lean/Compiler/IR/CompilerM.lean` — IR export filter preserving
+  closed term bodies for the interpreter
+- `src/Lean/Compiler/IR/EmitLLVM.lean` — LLVM visibility for public
+  closed terms
+
+## Next Directions
+
+### Spec sharing and closed term sharing are complete
+
+Cross-module spec duplication is reduced from ~97% to near-zero.
+Cross-module closed term sharing eliminates 100% of `static` closed
+declarations and 84% of static const objects. Combined effect: 26.4%
+reduction in total C file size (441 MB to 325 MB).
+
+### Remaining opportunities
+
+1. **TU splitting for parallelism.** The top GCC bottleneck files
+   could be split into parallel chunks. Measured 1.5-2.2x wall time
+   speedup with 4 chunks (see TU Splitting Experiment above).
+
+2. **Parser module size.** Parser/Term.c and Parser/Command.c are
+   dominated by parser combinators, not specs or closed terms. Their
+   size comes from formatter/parenthesizer boilerplate per `syntax`
+   declaration. The per-syntax overhead from the parser framework is
+   the root cause.
+
+3. **-O1 for dev builds.** GCC -O1 is ~2x faster than -O2 on generated
+   C (see GCC Phase Breakdown above).
 
 ## Open Questions
 
-- How much runtime performance is lost by using -O1 vs -O2 on the generated C?
-  Need to benchmark actual Lean compilation speed (e.g. compiling mathlib) with
-  both optimization levels.
-- Are the largest functions (1000+ lines) disproportionately responsible for
-  optimizer time, or is it the aggregate of thousands of small functions?
-  Could test with `-ftime-report-details` on individual functions.
-- Can the _init_ functions be kept with their callers to reduce the base file
-  bottleneck for parser-heavy modules?
+- What is the OLean size impact of exporting spec cache + closed term
+  cache entries? Need to compare stage1 vs stage2 OLean sizes.
+- Can the `declare!` macro in Cutsat/Proof be refactored to avoid
+  generating 762 static Name objects? This is a single-module issue
+  that could be fixed independently.

@@ -229,6 +229,10 @@ where
       let decl := { name, levelParams := [], type := decl.type, params := #[],
                     value := .code closedCode, inlineAttr? := some .noinline }
       decl.saveMono
+      /- Mark the closed term as public so its IR declaration is exported. This enables
+         importing modules to reuse the closed term via the persistent cache rather than
+         re-extracting identical expressions. -/
+      modifyEnv (setDeclPublic · name)
       modify fun s => { s with decls := s.decls.push decl }
       return name
 

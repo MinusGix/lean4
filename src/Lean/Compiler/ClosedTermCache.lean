@@ -6,7 +6,7 @@ Authors: Leonardo de Moura
 module
 
 prelude
-public import Lean.Environment
+public import Lean.EnvExtension
 
 public section
 
@@ -15,21 +15,29 @@ namespace Lean
 structure ClosedTermCache where
   map        : PHashMap Expr Name := {}
   constNames : NameSet := {}
-  -- used for `replay?` only
-  revExprs   : List Expr := []
   deriving Inhabited
 
-builtin_initialize closedTermCacheExt : EnvExtension ClosedTermCache ←
-  registerEnvExtension (pure {}) (asyncMode := .sync)  -- compilation is non-parallel anyway
-    (replay? := some fun oldState newState _ s =>
-      let newExprs := newState.revExprs.take (newState.revExprs.length - oldState.revExprs.length)
-      newExprs.foldl (init := s) fun s e =>
-        let c := newState.map.find! e
-        { s with map := s.map.insert e c, constNames := s.constNames.insert c, revExprs := e :: s.revExprs })
+structure ClosedTermCacheEntry where
+  key : Expr
+  declName : Name
+  deriving Inhabited
+
+private def addClosedTermEntry (s : ClosedTermCache) (e : ClosedTermCacheEntry) : ClosedTermCache :=
+  { s with map := s.map.insert e.key e.declName, constNames := s.constNames.insert e.declName }
+
+builtin_initialize closedTermCacheExt : SimplePersistentEnvExtension ClosedTermCacheEntry ClosedTermCache ←
+  registerSimplePersistentEnvExtension {
+    addEntryFn    := addClosedTermEntry
+    addImportedFn := fun es => mkStateFromImportedEntries addClosedTermEntry {} es
+    exportEntriesFnEx? := some fun _ _ entries _ =>
+      entries.toArray
+    asyncMode     := .sync
+    replay?       := some <| SimplePersistentEnvExtension.replayOfFilter
+      (!·.map.contains ·.key) addClosedTermEntry
+  }
 
 def cacheClosedTermName (env : Environment) (e : Expr) (n : Name) : Environment :=
-  closedTermCacheExt.modifyState env fun s =>
-    { s with map := s.map.insert e n, constNames := s.constNames.insert n, revExprs := e :: s.revExprs }
+  closedTermCacheExt.addEntry env { key := e, declName := n }
 
 def getClosedTermName? (env : Environment) (e : Expr) : Option Name :=
   (closedTermCacheExt.getState env).map.find? e

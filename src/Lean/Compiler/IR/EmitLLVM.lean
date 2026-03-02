@@ -15,6 +15,7 @@ import Lean.Compiler.LCNF.Types
 import Lean.Compiler.ModPkgExt
 import Lean.Runtime
 import Lean.Compiler.ClosedTermCache
+import Lean.Compiler.LCNF.PublicDeclsExt
 import Init.Data.Range.Polymorphic.Iterators
 
 public section
@@ -515,7 +516,11 @@ def emitFnDeclAux (mod : LLVM.Module llvmctx)
         LLVM.getOrAddFunction mod cppBaseName fnty
   -- we must now set symbol visibility for global.
   if ps.isEmpty then
-    if isClosedTermName env decl.name then LLVM.setVisibility global LLVM.Visibility.hidden -- static
+    if isClosedTermName env decl.name then
+      if Compiler.LCNF.isDeclPublic env decl.name then
+        LLVM.setDLLStorageClass global LLVM.DLLStorageClass.export -- LEAN_EXPORT
+      else
+        LLVM.setVisibility global LLVM.Visibility.hidden -- static
     else if isExternal then pure () -- extern (Recall that C/LLVM funcs are extern linkage by default.)
     else LLVM.setDLLStorageClass global LLVM.DLLStorageClass.export  -- LEAN_EXPORT
   else if !isExternal

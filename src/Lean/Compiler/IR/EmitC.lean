@@ -14,6 +14,7 @@ public import Lean.Compiler.ModPkgExt
 import Lean.Compiler.LCNF.Types
 import Lean.Compiler.ClosedTermCache
 import Lean.Compiler.LCNF.SimpleGroundExpr
+import Lean.Compiler.LCNF.PublicDeclsExt
 import Init.Omega
 import Init.While
 import Init.Data.Range.Polymorphic.Iterators
@@ -24,13 +25,14 @@ public section
 namespace Lean.IR.EmitC
 open Lean.Compiler.LCNF (isBoxedName isSimpleGroundDecl getSimpleGroundExpr
   getSimpleGroundExprWithResolvedRefs uint64ToByteArrayLE SimpleGroundExpr SimpleGroundArg
-  addSimpleGroundDecl)
+  addSimpleGroundDecl isDeclPublic)
 
 def leanMainFn := "_lean_main"
 
 structure Context where
   env        : Environment
   modName    : Name
+  modDecls   : NameSet := {}
   jpMap      : JPParamsMap := {}
   mainFn     : FunId := default
   mainParams : Array Param := #[]
@@ -145,7 +147,7 @@ partial def emitGroundDecl (decl : Decl) (cppBaseName : String) : M Unit := do
 where
   compileGround (e : SimpleGroundExpr) : GroundM Unit := do
     let valueName ← compileGroundToValue e
-    let declPrefix := if isClosedTermName (← getEnv) decl.name then "static" else "LEAN_EXPORT"
+    let declPrefix := if isDeclPublic (← getEnv) decl.name then "LEAN_EXPORT" else "static"
     emitLn <| s!"{declPrefix} const lean_object* {cppBaseName} = (const lean_object*)&{valueName};"
 
   compileGroundToValue (e : SimpleGroundExpr) : GroundM String := do
@@ -209,7 +211,8 @@ where
 
   mkValueCLit (type value : String) : GroundM String := do
     let valueName := mkValueName cppBaseName
-    emitLn <| s!"static const {type} {valueName} = {value};"
+    let declPrefix := if isDeclPublic (← getEnv) decl.name then "LEAN_EXPORT" else "static"
+    emitLn <| s!"{declPrefix} const {type} {valueName} = {value};"
     return valueName
 
   groundNameMkStrToCLit (args : Array (Name × UInt64)) : GroundM String := do
@@ -275,6 +278,9 @@ where
 def toTokenName (cppBaseName : String) : String :=
   s!"{cppBaseName}_once"
 
+def toValueName (cppBaseName : String) : String :=
+  s!"{cppBaseName}_value"
+
 def emitFnClosedDecl (decl : Decl) (cppBaseName : String) : M Unit := do
   emitLn s!"static lean_once_cell_t {toTokenName cppBaseName} = LEAN_ONCE_CELL_INITIALIZER;"
   emitLn s!"static {toCType decl.resultType} {cppBaseName};"
@@ -284,9 +290,22 @@ def emitFnDeclAux (decl : Decl) (cppBaseName : String) (isExternal : Bool) : M U
   let env ← getEnv
 
   if isSimpleGroundDecl env decl.name then
-    emitGroundDecl decl cppBaseName
+    if isExternal then
+      -- Imported SimpleGround: declare extern for both the value struct and the pointer
+      emitLn s!"extern const lean_object {toValueName cppBaseName};"
+      emitLn s!"extern const lean_object* {cppBaseName};"
+    else
+      emitGroundDecl decl cppBaseName
   else if isClosedTermName env decl.name then
-    emitFnClosedDecl decl cppBaseName
+    if isExternal then
+      -- Imported closed term: declare extern for the variable
+      emitLn s!"extern {toCType decl.resultType} {cppBaseName};"
+    else if isDeclPublic env decl.name then
+      -- Public local closed term: eagerly initialized, exported
+      emitLn s!"LEAN_EXPORT {toCType decl.resultType} {cppBaseName};"
+    else
+      -- Private local closed term: lazy once-cell initialization
+      emitFnClosedDecl decl cppBaseName
   else
     if ps.isEmpty then
       if isExternal then
@@ -320,10 +339,47 @@ def emitExternDeclAux (decl : Decl) (cNameStr : String) : M Unit := do
   let extC := isExternC env decl.name
   emitFnDeclAux decl cNameStr extC
 
+/-- Collect and emit extern declarations for imported SimpleGround `_value` structs
+    referenced (transitively) by the given SimpleGround expression. -/
+partial def emitImportedGroundValueExterns (env : Environment) (modDecls : NameSet)
+    (name : Name) (emitted : NameSet) : M NameSet := do
+  let some expr := getSimpleGroundExpr env name | return emitted
+  let mut emitted := emitted
+  -- Collect all SimpleGroundArg.reference names from the expression
+  let refs : Array Name := match expr with
+    | .ctor _ objArgs _ _ => objArgs.filterMap fun | .reference n => some n | _ => none
+    | .pap _ args => args.filterMap fun | .reference n => some n | _ => none
+    | .nameMkStr args => args.map (·.1)
+    | .reference ref => #[ref]
+    | .array elems => elems.filterMap fun | .reference n => some n | _ => none
+    | _ => #[]
+  for ref in refs do
+    -- Follow reference chain and emit externs for each imported name
+    let mut ref := ref
+    while true do
+      if !modDecls.contains ref && !emitted.contains ref then
+        emitted := emitted.insert ref
+        let cppName ← toCName ref
+        emitLn s!"extern const lean_object {toValueName cppName};"
+        -- Recursively process the imported SimpleGround's references
+        emitted ← emitImportedGroundValueExterns env modDecls ref emitted
+      if let some (.reference next) := getSimpleGroundExpr env ref then
+        ref := next
+      else
+        break
+  return emitted
+
 def emitFnDecls : M Unit := do
   let env ← getEnv
   let decls := getDecls env |>.reverse
   let modDecls  : NameSet := decls.foldl (fun s d => s.insert d.name) {}
+  -- Pre-emit extern declarations for imported SimpleGround value structs.
+  -- Local SimpleGround declarations may reference these via static initializers,
+  -- so they must be declared before any local SimpleGround definition.
+  let mut emittedValueExterns : NameSet := {}
+  for d in decls do
+    if isSimpleGroundDecl env d.name && modDecls.contains d.name then
+      emittedValueExterns ← emitImportedGroundValueExterns env modDecls d.name emittedValueExterns
   let usedDecls := collectUsedDecls env decls
   usedDecls.forM fun n => do
     let decl ← getDecl n;
@@ -622,7 +678,15 @@ def emitLeanFunReference (t : IRType) (f : FunId) : M Unit := do
   if isSimpleGroundDecl env f then
     emit s!"((lean_object*)({← toCName f}))"
   else if isClosedTermName env f then
-    emitClosedTermRead t f
+    if (← read).modDecls.contains f then
+      -- Local closed term
+      if isDeclPublic env f then
+        emitCName f  -- public: eagerly initialized in emitDeclInit
+      else
+        emitClosedTermRead t f  -- private: lazy once-cell
+    else
+      -- Imported closed term: already initialized by exporting module
+      emitCName f
   else
     emitCName f
 where
@@ -928,7 +992,11 @@ def emitDeclInit (d : Decl) (isBuiltin : Bool) : M Unit := do
         emitLn " = lean_io_result_get_value(res);"
         emitMarkPersistent d n
       emitLn "lean_dec_ref(res);"
-    else if !isClosedTermName env d.name && !isSimpleGroundDecl env d.name then
+    else if isClosedTermName env d.name then
+      -- Public non-SimpleGround closed terms need eager initialization
+      if isDeclPublic env d.name && !isSimpleGroundDecl env d.name then
+        emitCName n; emit " = "; emitCInitName n; emitLn "();"; emitMarkPersistent d n
+    else if !isSimpleGroundDecl env d.name then
       emitCName n; emit " = "; emitCInitName n; emitLn "();"; emitMarkPersistent d n
 
 def emitInitFn (phases : IRPhases) : M Unit := do
@@ -1006,7 +1074,9 @@ def main : M Unit := do
 end EmitC
 
 def emitC (env : Environment) (modName : Name) : Except String String :=
-  match EmitC.main { env, modName } |>.run "" with
+  let decls := getDecls env
+  let modDecls : NameSet := decls.foldl (fun s d => s.insert d.name) {}
+  match EmitC.main { env, modName, modDecls } |>.run "" with
   | EStateM.Result.ok    _   s => Except.ok s
   | EStateM.Result.error err _ => Except.error err
 

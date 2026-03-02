@@ -10,6 +10,7 @@ public import Lean.Compiler.IR.Format
 public import Lean.Compiler.ExportAttr
 public import Lean.Compiler.LCNF.PublicDeclsExt
 import Lean.Compiler.InitAttr
+import Lean.Compiler.ClosedTermCache
 import Init.Data.Format.Macro
 import Lean.Compiler.LCNF.Types
 
@@ -94,10 +95,14 @@ builtin_initialize declMapExt : SimplePersistentEnvExtension Decl DeclMap ←
           if isDeclMeta env d.name then
             return d
           guard <| Compiler.LCNF.isDeclPublic env d.name
-          -- Bodies of imported IR decls are not relevant for codegen, only interpretation
+          -- Bodies of imported IR decls are not relevant for codegen, only interpretation.
+          -- Exception: closed terms keep full bodies so the interpreter can execute them
+          -- across modules (since persistent closedTermCacheExt shares names cross-module).
           match d with
           | .fdecl f xs ty b info =>
-            if let some (.str _ s) := getExportNameFor? env f then
+            if isClosedTermName env f then
+              return d
+            else if let some (.str _ s) := getExportNameFor? env f then
               return .extern f xs ty { entries := [.standard `all s] }
             else
               return .extern f xs ty { entries := [.opaque] }
