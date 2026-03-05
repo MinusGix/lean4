@@ -1,0 +1,287 @@
+1772407616.101192 make: Entering directory '/workspaces/lean4/build/release'
+1772407616.110502 make[1]: Entering directory '/workspaces/lean4/build/release'
+1772407616.112862 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407616.114906 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407616.129126 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407616.129717 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407616.132038 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407616.132349 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407616.146499 [  6%] Performing update step for 'cadical'
+1772407616.146592 [  6%] Performing update step for 'mimalloc'
+1772407616.189915 [  9%] No patch step for 'mimalloc'
+1772407616.191414 [ 12%] No patch step for 'cadical'
+1772407616.232372 [ 15%] No configure step for 'cadical'
+1772407616.233621 [ 18%] No configure step for 'mimalloc'
+1772407616.272953 [ 21%] Performing build step for 'cadical'
+1772407616.273645 [ 25%] No build step for 'mimalloc'
+1772407616.276212 make[3]: Entering directory '/workspaces/lean4/build/release/cadical/src/cadical'
+1772407616.282468 make[3]: Leaving directory '/workspaces/lean4/build/release/cadical/src/cadical'
+1772407616.308193 [ 28%] No install step for 'cadical'
+1772407616.313624 [ 31%] No install step for 'mimalloc'
+1772407616.345340 [ 34%] Completed 'cadical'
+1772407616.359537 [ 37%] Completed 'mimalloc'
+1772407616.384934 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407616.396537 [ 43%] Built target cadical
+1772407616.397162 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407616.409015 [ 50%] Built target mimalloc
+1772407616.411931 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407616.424013 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407616.425640 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407616.436657 [ 53%] Performing configure step for 'stage0'
+1772407616.473390 cc: error: unrecognized command-line option '--print-target-triple'
+1772407616.473480 cc: fatal error: no input files
+1772407616.473524 compilation terminated.
+1772407616.474180 -- No build type selected, default to Release
+1772407616.474246 -- 64-bit machine detected
+1772407616.486721 -- LIBUV_LDFLAGS: -L/usr/lib/x86_64-linux-gnu-luv-lpthread-ldl-lrt
+1772407616.486801 -- LIBUV_INCLUDE_DIRS: 
+1772407616.487851 CMake Warning at CMakeLists.txt:430 (message):
+1772407616.487921   Disabling LLVM support
+1772407616.487969 
+1772407616.488073 
+1772407616.492064 -- stage0 sha1: 12c88d22e7e41cb13af9d36e6ae7351a16fa7465
+1772407616.500683 -- Configuring done
+1772407616.588028 -- Generating done
+1772407616.600866 -- Build files have been written to: /workspaces/lean4/build/release/stage0
+1772407616.629643 [ 56%] Performing build step for 'stage0'
+1772407616.633633 make[3]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.661533 make[4]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.663786 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.664995 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.665069 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.668607 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.701253 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407616.731600 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407616.731709 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407616.770827 [  2%] Built target leanshell
+1772407616.775927 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.786377 [  2%] Built target initialize
+1772407616.794594 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.805020 [  4%] Built target constructions
+1772407616.812130 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.836980 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407616.843286 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407616.849088 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.855606 make[6]: Entering directory '/workspaces/lean4/stage0/src'
+1772407616.882106 [ 17%] Built target util
+1772407616.888852 make[7]: Entering directory '/workspaces/lean4/stage0/src'
+1772407616.895655 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407616.972270 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.049046 [ 30%] Built target kernel
+1772407617.069077 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.072037 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.144363 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.186489 [ 43%] Built target library
+1772407617.197568 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.219968 [ 45%] Built target leanmain
+1772407617.220056 make[7]: Leaving directory '/workspaces/lean4/stage0/src'
+1772407617.234705 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.256290 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.261199 make[7]: Entering directory '/workspaces/lean4/stage0/src'
+1772407617.302301 [ 46%] Built target leanmanifest
+1772407617.306824 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.322749 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.363198 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.397186 [ 46%] Built target leaninitialize
+1772407617.401467 [ 72%] Built target leanrt_initial-exec
+1772407617.406653 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.409364 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.421164 make[7]: Leaving directory '/workspaces/lean4/stage0/src'
+1772407617.436707 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.445405 make[7]: Entering directory '/workspaces/lean4/stage0/src'
+1772407617.447781 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.477353 [ 73%] Built target leancpp_1
+1772407617.482917 [ 74%] Built target leancpp
+1772407617.590071 make[7]: Leaving directory '/workspaces/lean4/stage0/src'
+1772407617.604587 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.613830 make[7]: Entering directory '/workspaces/lean4/stage0/src/lake'
+1772407617.674451 [100%] Built target leanrt
+1772407617.677764 make[7]: Leaving directory '/workspaces/lean4/stage0/src/lake'
+1772407617.692262 make[7]: Entering directory '/workspaces/lean4/stage0/src'
+1772407617.711470 make[7]: Leaving directory '/workspaces/lean4/stage0/src'
+1772407617.712119 make[6]: Leaving directory '/workspaces/lean4/stage0/src'
+1772407617.712595 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.726000 [100%] Built target make_stdlib
+1772407617.728616 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.742053 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.744579 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.748295 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.760873 [100%] Built target Init_shared
+1772407617.763906 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.781584 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.783917 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.788759 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.802444 [100%] Built target leanshared
+1772407617.806884 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.807018 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.821513 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.821599 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.823537 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.825338 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.830686 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.830929 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.847805 [100%] Built target lean
+1772407617.848316 [100%] Built target lake_shared
+1772407617.852111 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.855134 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.870181 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.871503 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.872409 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.873912 make[5]: Entering directory '/workspaces/lean4/build/release/stage0'
+1772407617.878165 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.879085 make[5]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.893451 [100%] Built target leanchecker
+1772407617.894439 [100%] Built target lake
+1772407617.896100 make[4]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.912680 make[3]: Leaving directory '/workspaces/lean4/build/release/stage0'
+1772407617.927314 [ 59%] No install step for 'stage0'
+1772407617.952282 [ 62%] Completed 'stage0'
+1772407617.988642 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407617.999845 [ 75%] Built target stage0
+1772407618.002427 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407618.014635 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407618.016304 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407618.027950 [ 78%] Performing configure step for 'stage1'
+1772407618.078052 cc: error: unrecognized command-line option '--print-target-triple'
+1772407618.078190 cc: fatal error: no input files
+1772407618.078243 compilation terminated.
+1772407618.078457 -- No build type selected, default to Release
+1772407618.078509 -- 64-bit machine detected
+1772407618.092282 -- LIBUV_LDFLAGS: -L/usr/lib/x86_64-linux-gnu-luv-lpthread-ldl-lrt
+1772407618.092378 -- LIBUV_INCLUDE_DIRS: 
+1772407618.093467 CMake Warning at CMakeLists.txt:430 (message):
+1772407618.093540   Disabling LLVM support
+1772407618.093610 
+1772407618.093760 
+1772407618.095016 -- git commit sha1: a666d56cab57e6ed5734bf46e258baab1b00edb1
+1772407618.229536 -- Configuring done
+1772407618.375568 -- Generating done
+1772407618.397913 -- Build files have been written to: /workspaces/lean4/build/release/stage1
+1772407618.419274 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407618.430759 [ 90%] Built target stage1-configure
+1772407618.433556 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407618.449469 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407618.451095 make[2]: Entering directory '/workspaces/lean4/build/release'
+1772407618.462451 [ 93%] Performing build step for 'stage1'
+1772407618.466281 make[3]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.494125 make[4]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.497436 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.499047 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.499347 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.502206 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.547673 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.551661 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.574211 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.595503 [  0%] Built target initialize
+1772407618.597176 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.605652 [  3%] Built target constructions
+1772407618.622451 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.627552 [  3%] Built target leanshell
+1772407618.631174 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.643161 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.657936 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.661945 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.696008 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.703070 [ 15%] Built target util
+1772407618.709637 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.724505 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.727579 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.729796 [ 15%] Built target copy-cadical
+1772407618.736480 make[6]: Entering directory '/workspaces/lean4/src'
+1772407618.749282 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.783638 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.836254 [ 27%] Built target kernel
+1772407618.847446 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.910944 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.914008 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407618.954388 [ 30%] Built target leanmain
+1772407618.960715 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407618.961291 [ 45%] Built target library
+1772407618.966233 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407619.003319 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407619.016442 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407619.050445 [ 45%] Built target leanmanifest
+1772407619.059540 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407619.083169 [ 72%] Built target leanrt_initial-exec
+1772407619.089272 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407619.098906 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407619.126512 [ 72%] Built target leaninitialize
+1772407619.130416 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407619.136050 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407619.164878 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407619.196102 [ 72%] Built target leancpp_1
+1772407619.205908 [ 75%] Built target leancpp
+1772407619.238981 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407619.321178 [100%] Built target leanrt
+1772407622.766297 ✔ [4433/4449] Built Lean.Compiler.LCNF.Specialize (2.7s)
+1772407623.267504 ✔ [4434/4449] Built Lean.Compiler.LCNF.Passes (568ms)
+1772407624.373538 ✔ [4436/4449] Built Lean.Compiler.LCNF.Main (1.1s)
+1772407624.574305 ✔ [4438/4449] Built Lean.Compiler.LCNF (212ms)
+1772407624.874754 ✔ [4440/4449] Built Lean.Compiler.Main (288ms)
+1772407625.075080 ✔ [4442/4449] Built Lean.Compiler (200ms)
+1772407625.675795 ✔ [4444/4449] Built Lean (583ms)
+1772407630.679985 ✔ [4446/4449] Built Lean.Compiler.LCNF.Specialize:c.o (8.0s)
+1772407636.603727 ✔ [4447/4449] Built Lean:static (5.9s)
+1772407636.904048 ✔ [4448/4449] Built Lean:static (6.2s)
+1772407636.919560 Build completed successfully (4449 jobs).
+1772407636.945834 make[6]: Leaving directory '/workspaces/lean4/src'
+1772407636.946388 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407636.958429 [100%] Built target make_stdlib
+1772407636.960944 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407636.973238 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407636.974742 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407636.978763 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407636.989285 [100%] Built target Init_shared
+1772407636.991691 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407637.003830 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407637.005416 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407637.008669 make[6]: Entering directory '/workspaces/lean4/src'
+1772407637.011349 [    ] Building /workspaces/lean4/build/release/stage1/lib/lean/libleanshared.so
+1772407667.150950 make[6]: Leaving directory '/workspaces/lean4/src'
+1772407667.151479 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407667.163311 [100%] Built target leanshared
+1772407667.171447 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407667.172941 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407667.173010 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407667.188653 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407667.188857 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407667.190764 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407667.191218 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407667.191287 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407667.193642 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407667.195844 make[6]: Entering directory '/workspaces/lean4/src'
+1772407667.197090 make[6]: Entering directory '/workspaces/lean4/src'
+1772407667.199744 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407667.199997 [    ] Building /workspaces/lean4/build/release/stage1/bin/lean
+1772407667.201078 [    ] Building /workspaces/lean4/build/release/stage1/lib/lean/libLake_shared.so
+1772407667.215032 [100%] Built target leanc
+1772407668.043074 make[6]: Leaving directory '/workspaces/lean4/src'
+1772407668.043540 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407668.055997 [100%] Built target lean
+1772407671.156230 make[6]: Leaving directory '/workspaces/lean4/src'
+1772407671.156656 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407671.169317 [100%] Built target lake_shared
+1772407671.172669 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407671.172746 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407671.185831 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407671.186696 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407671.187683 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407671.188442 make[5]: Entering directory '/workspaces/lean4/build/release/stage1'
+1772407671.192610 make[6]: Entering directory '/workspaces/lean4/src'
+1772407671.193680 make[6]: Entering directory '/workspaces/lean4/src'
+1772407671.195708 [    ] Building /workspaces/lean4/build/release/stage1/bin/lake
+1772407671.197091 [    ] Building /workspaces/lean4/build/release/stage1/bin/leanchecker
+1772407672.322762 make[6]: Leaving directory '/workspaces/lean4/src'
+1772407672.323243 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407672.338237 [100%] Built target lake
+1772407672.346316 make[6]: Leaving directory '/workspaces/lean4/src'
+1772407672.346935 make[5]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407672.358390 [100%] Built target leanchecker
+1772407672.359572 make[4]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407672.373123 make[3]: Leaving directory '/workspaces/lean4/build/release/stage1'
+1772407672.385281 [ 96%] No install step for 'stage1'
+1772407672.408646 [100%] Completed 'stage1'
+1772407672.442031 make[2]: Leaving directory '/workspaces/lean4/build/release'
+1772407672.452887 [100%] Built target stage1
+1772407672.454014 make[1]: Leaving directory '/workspaces/lean4/build/release'
+1772407672.466128 make: Leaving directory '/workspaces/lean4/build/release'

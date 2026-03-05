@@ -679,6 +679,193 @@ Total: 1,466 unique closed terms shared across 6,853 import references.
 - `src/Lean/Compiler/IR/EmitLLVM.lean` — LLVM visibility for public
   closed terms
 
+## Case Study: Lean/Meta/Tactic/FunInd.c
+
+Deep analysis of the slowest C file in the stage2 build. FunInd
+implements functional induction principles for well-founded recursion.
+
+### Overview
+
+| Metric | Value |
+|--------|-------|
+| Lean source | 1,545 lines (`src/Lean/Meta/Tactic/FunInd.lean`) |
+| Generated C | 84,195 lines (2.5MB) — **54x blowup** |
+| Function bodies | 903 |
+| GCC -O3 (actual build flags) | 31s |
+| GCC -O2 | 16s |
+| GCC -O1 | 9s |
+| GCC -O0 | 2.6s |
+| GCC -fsyntax-only | 0.2s |
+| Object file sizes | -O0: 3.6MB, -O1: 2.26MB, -O2: 2.24MB, -O3: 2.28MB |
+
+Note: **the build uses -O3**. The -O1 and -O2 object files are nearly
+identical in size, and -O3 is actually slightly *larger* (inlining).
+The 3.4x compile time increase from -O1 to -O3 buys nothing measurable
+for generated C (it's pointer-chasing and refcounting, not compute).
+
+### C Code Composition
+
+By origin (mapped back to Lean source functions):
+
+| Source | C funcs | C lines | % |
+|--------|---------|---------|---|
+| `buildInductionBody` (~100 lines Lean) | 82 | 14,872 | 18% |
+| `foldAndCollect` (~80 lines Lean) | 79 | 8,887 | 11% |
+| `deriveInductionStructural` | 33 | 5,037 | 6% |
+| Specializations (external generics) | 259 | 35,985 | 44% |
+| Boxed wrappers | 449 | 5,379 | 7% |
+| Other | 91 | 11,792 | 14% |
+
+By function type:
+
+| Type | Count | Lines | Avg lines |
+|------|-------|-------|-----------|
+| Regular (module's own logic) | 195 | 39,697 | 204 |
+| Specializations (`_spec__`, `___at___`) | 259 | 35,985 | 139 |
+| Boxed wrappers (`___boxed`) | 449 | 5,379 | 12 |
+| Init functions (`_init_`) | 90 | 891 | 10 |
+
+### Function Size Distribution
+
+| Size | Count | % of funcs | Lines | % of lines |
+|------|-------|-----------|-------|-----------|
+| 6-10 lines | 366 | 40.5% | 3,167 | 3.9% |
+| 11-20 lines | 236 | 26.1% | 3,125 | 3.9% |
+| 21-50 lines | 91 | 10.1% | 2,868 | 3.5% |
+| 51-100 lines | 60 | 6.6% | 5,020 | 6.2% |
+| 101-500 lines | 121 | 13.4% | 28,442 | 35.1% |
+| 501-1000 lines | 15 | 1.7% | 10,863 | 13.4% |
+| 1001+ lines | 14 | 1.6% | 27,576 | **34.0%** |
+
+14 monster functions (1.6%) account for 34% of all code.
+
+### Monster Function Anatomy (buildInductionBody, 6718 lines)
+
+509 variables, 138 block labels, 329 gotos, 13 parameters.
+
+Line-by-line breakdown:
+
+| Category | Lines | % | Notes |
+|----------|-------|---|-------|
+| **Reference counting** | **1,939** | **28.9%** | 793 inc + 1,146 dec |
+| Braces/structure | 1,255 | 18.7% | `{`, `}`, nesting |
+| Variable assignments | 1,052 | 15.7% | `x_N = ...` |
+| If/else statements | 411 | 6.1% | Tag checks, exclusive, etc. |
+| Variable declarations | 361 | 5.4% | `lean_object* x_N;` |
+| Goto statements | 329 | 4.9% | |
+| Constructor get/set | 463 | 6.9% | Field access + write |
+| Block labels | 138 | 2.1% | |
+| Tag checks | 77 | 1.1% | Constructor tag dispatch |
+| Exclusive checks | 60 | 0.9% | Reset/reuse optimization |
+| Allocations | 116 | 1.7% | `lean_alloc_ctor/closure` |
+| **Actual function calls** | **209** | **3.1%** | The real work |
+| Returns | 54 | 0.8% | |
+| Other | 253 | 3.8% | |
+
+**Only 3% of lines are actual computation.** 29% is refcounting.
+
+### Key Code Generation Patterns
+
+**1. Reset/reuse ceremony (~15 lines per constructor access)**
+
+Every `lean_ctor_get` emits an exclusive-ownership check with two
+paths merged via goto. 60 instances in the monster function = ~900
+lines (13% of the function). Example:
+
+```c
+x_335 = lean_ctor_get(x_331, 0);
+x_336 = lean_ctor_get(x_331, 1);
+x_508 = !lean_is_exclusive(x_331);
+if (x_508 == 0)
+{
+x_333 = x_331;             // reuse the allocation
+x_334 = x_508;
+goto block_136;
+}
+else
+{
+lean_inc(x_335);            // can't reuse: inc fields
+lean_inc(x_336);
+lean_dec(x_331);            // drop the old ctor
+x_333 = lean_box(0);        // no allocation to reuse
+x_334 = x_508;
+goto block_136;
+}
+block_136:
+{
+// ... later, either reuse x_333 or lean_alloc_ctor ...
+```
+
+The two paths carry `x_333` (reusable pointer or box(0)) and `x_334`
+(the exclusive flag) through the rest of the function. Every
+downstream allocation checks `x_334` to decide reuse vs alloc.
+
+**2. Refcount cleanup cascades**
+
+At every branch that drops variables, all live references must be
+decremented. With 509 variables, these cleanup blocks are long:
+
+```c
+lean_dec(x_13);
+lean_dec_ref(x_12);
+lean_dec(x_11);
+lean_dec_ref(x_10);
+lean_dec(x_6);
+lean_dec(x_5);
+lean_dec(x_4);
+lean_dec_ref(x_2);
+```
+
+102 such blocks (3+ consecutive decs) totaling 864 lines (13%).
+
+**3. Monadic specialization volume**
+
+Top specialized generics in this file:
+
+| Generic | Specializations |
+|---------|----------------|
+| `Array.forIn'Unsafe.loop` | 136 |
+| `WellFounded.opaqueFix` | 104 |
+| `Array.mapMUnsafe.map` | 100 |
+| `panic` | 46 |
+| `Meta.withLocalDecl` | 32 |
+| `Array.mapFinIdxM.map` | 28 |
+
+1,030 total specializations from 58 unique generics. These are
+**within-module unique** (cross-module dedup already applied). The
+volume comes from each monadic call site producing a distinct type
+signature.
+
+### GCC Time Breakdown (-O3)
+
+| Component | -O3 time | Notes |
+|-----------|----------|-------|
+| Top 14 functions (34% of code) | 14s | 45% of compile time |
+| Remaining 889 functions (66% of code) | 17s | 55% of compile time |
+| Full file | 31s | |
+
+Top GCC passes at -O3 (`-ftime-report`):
+
+| Pass | Wall time | Notes |
+|------|-----------|-------|
+| callgraph functions expansion | 31.0s (79%) | Per-function optimization |
+| callgraph ipa passes | 5.7s (15%) | Interprocedural analysis |
+| backwards jump threading | 3.4s (9%) | 3x more than at -O2 |
+| dominator optimization | 1.6s (4%) | |
+| load CSE after reload | 1.5s (4%) | Only at -O3 |
+| integrated RA | 1.3s (3%) | Register allocation |
+| scheduling 2 | 1.1s (3%) | |
+
+No single pass dominates — it's the aggregate cost of running many
+passes over code with many variables and complex control flow.
+
+### Key Source Files
+
+- `src/Lean/Meta/Tactic/FunInd.lean` — 1,545 lines of Lean source
+- `src/Lean/Compiler/IR/EmitC.lean` — C emission, reset/reuse pattern
+- `src/Lean/Compiler/IR/ResetReuse.lean` — Reset/reuse analysis pass
+- `src/Lean/Compiler/IR/BoxedLocals.lean` — Boxed wrapper generation
+
 ## Next Directions
 
 ### Spec sharing and closed term sharing are complete
@@ -688,7 +875,92 @@ Cross-module closed term sharing eliminates 100% of `static` closed
 declarations and 84% of static const objects. Combined effect: 26.4%
 reduction in total C file size (441 MB to 325 MB).
 
-### Remaining opportunities
+### Cleanup cascade consolidation (C emission change)
+
+At every early-return or error path, the generated C inlines the full
+sequence of `lean_dec`/`lean_dec_ref` for all live variables. With
+hundreds of variables in scope, these cleanup blocks are long and
+repeated many times. In the FunInd monster function: 102 blocks of 3+
+consecutive decs, totaling 864 lines (13% of the function).
+
+The fix is to emit shared cleanup labels at function end, chained by
+scope depth:
+
+```c
+// Instead of inlining 8 decs at every early return:
+//   lean_dec(x_13); lean_dec_ref(x_12); lean_dec(x_11); ...
+// Emit:
+goto cleanup_3;
+
+// At function end, a chain of cleanup scopes:
+cleanup_3: lean_dec(x_42); lean_dec(x_41);
+cleanup_2: lean_dec(x_20); lean_dec_ref(x_19);
+cleanup_1: lean_dec(x_13); lean_dec_ref(x_12); lean_dec(x_11); ...
+           return error;
+```
+
+This is the same pattern as C++ RAII / LLVM `landingpad` cleanup pads.
+The IR already knows the live variable set at each point (it has to, to
+emit the dec calls). The change is purely in `EmitC.lean` — instead of
+inlining the full dec sequence at every exit, emit a goto to the
+appropriate cleanup label. Multiple exits with the same live set share
+the same label.
+
+Complexity: O(exit_points × live_vars) → O(exit_points + live_vars).
+
+Side benefit: reduces variable liveness pressure on GCC's register
+allocator. Currently each inlined dec sequence keeps all the variables
+being dec'd "live" until that point. With gotos to shared cleanup, GCC
+can see that those variables are only live at the cleanup label.
+
+Implementation: `src/Lean/Compiler/IR/EmitC.lean`, the functions that
+emit `lean_dec` sequences at branch/return points.
+
+### Specialization dedup / `@[nospecialize]` annotation
+
+44% of FunInd.c is monomorphized specializations. The specializer
+creates per-call-site copies of generic functions like `Array.forIn`,
+`WellFounded.opaqueFix`, `Array.mapMUnsafe.map`. Within this file,
+136 `forIn` specializations exist from 58 unique generics.
+
+These specializations are *structurally* identical — the only difference
+is which specific lambda lift they call. The generic loop body
+(iterate array indices, call callback, check result tag) is the same in
+all 136 copies. The specialized version does `x = l_specific_lambda(…)`
+where the generic would do `x = lean_apply_N(closure, …)`.
+
+Two complementary approaches:
+
+**1. `@[nospecialize]` annotation**
+
+A Lean-level annotation (similar to LLVM's `noinline`) that tells the
+specializer "don't monomorphize this function, always use the generic
+version with closure arguments." Applied to library functions like
+`Array.forIn`, `Array.mapM`, `PersistentArray.forIn`, etc. This is
+the simplest approach — the user/library author decides which functions
+should remain generic.
+
+Tradeoff: one indirect call per invocation (via `lean_apply`) instead
+of a direct call. For MetaM-heavy code that's already doing hash map
+lookups and environment queries per iteration, the cost of one extra
+pointer chase is negligible. For tight numeric loops, you'd leave the
+default (specialize).
+
+**2. Post-specialization structural dedup**
+
+After specialization, hash LCNF bodies (normalizing function names at
+call positions to a placeholder), and merge structurally identical
+specs into one version that takes the varying functions as closure
+arguments. This is safe because it just undoes redundant work the
+specializer did. It's automatic (no annotations needed) but more
+complex to implement — needs structural comparison of LCNF, synthesis
+of the generic version, and rewriting all call sites.
+
+The annotation approach is simpler and gives direct user control. It
+could start with the top offenders: `Array.forIn'Unsafe.loop`,
+`Array.mapMUnsafe.map`, `WellFounded.opaqueFix`.
+
+### Other opportunities
 
 1. **TU splitting for parallelism.** The top GCC bottleneck files
    could be split into parallel chunks. Measured 1.5-2.2x wall time
@@ -699,9 +971,6 @@ reduction in total C file size (441 MB to 325 MB).
    size comes from formatter/parenthesizer boilerplate per `syntax`
    declaration. The per-syntax overhead from the parser framework is
    the root cause.
-
-3. **-O1 for dev builds.** GCC -O1 is ~2x faster than -O2 on generated
-   C (see GCC Phase Breakdown above).
 
 ## Open Questions
 

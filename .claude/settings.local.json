@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(grep -rc ___closed build/release/stage1/lib/temp/ --include=*.c)",
+      "Bash(find build/release/stage2/lib/temp/ -name *.c -exec grep -c ___closed {} +)",
+      "Bash(python3 -c \"\nimport re\n\ndef extract_times\\(filename\\):\n    times = []\n    with open\\(filename\\) as f:\n        for line in f:\n            m = re.search\\(r'Built \\(.+\\):c\\\\.o \\\\\\(\\(\\\\d+\\(?:\\\\.\\\\d+\\)?\\)\\(ms|s\\)\\\\\\)', line\\)\n            if m:\n                name = m.group\\(1\\)\n                val = float\\(m.group\\(2\\)\\)\n                unit = m.group\\(3\\)\n                ms = val * 1000 if unit == 's' else val\n                times.append\\(\\(ms/1000, name\\)\\)\n    times.sort\\(reverse=True\\)\n    return times\n\ntimes = extract_times\\('build_timings_stage2_closed.txt'\\)\nprint\\('Top 30 slowest C compilations \\(stage2 with all sharing\\):'\\)\nprint\\(f'{\\\\\"Time\\\\\":>7}  Module'\\)\nprint\\('-' * 70\\)\nfor t, name in times[:30]:\n    print\\(f'{t:6.1f}s  {name}'\\)\nprint\\(f'...'\\)\nprint\\(f'Total: {sum\\(t for t,_ in times\\):.0f}s across {len\\(times\\)} files'\\)\n\")",
+      "Bash(grep -n \"ensureHasDefault\" /workspaces/lean4/src/Lean/Compiler/IR/*.lean)"
+    ]
+  }
+}
